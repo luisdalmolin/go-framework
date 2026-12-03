@@ -727,6 +727,21 @@ totals := db.Table("orders").Select("user_id").SelectRaw("sum(total) as spent").
 bigSpenders, err := db.TableSub(totals, "totals").WhereGt("spent", 1000).Pluck[int64](ctx, "user_id")
 ```
 
+Joining the same table twice without an alias is an error, so a function that adds a join to a query it's given, such as one from a package, may need to know what the query already joins. `Joins` describes each join: the table as the join names it, and the name that qualifies its columns (the alias, or the table):
+
+```go
+func WithAuthors(q *db.Query) *db.Query {
+	joined := slices.ContainsFunc(q.Joins(), func(j db.JoinInfo) bool { return j.Name == "users" })
+	if joined {
+		return q
+	}
+
+	return q.Join("users", "users.id", "=", "posts.user_id")
+}
+```
+
+`Joins` describes the query's own joins only, not the table it reads from or the joins of its unions and subqueries. A join of a subquery from `JoinSub` has an empty `Table` and its alias as its `Name`. Model queries have the same `Joins` method, which also describes the joins Laravel adds, such as a `belongs_to_many` relationship's join table.
+
 <a name="unions"></a>
 ## Unions
 

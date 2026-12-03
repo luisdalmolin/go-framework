@@ -186,7 +186,9 @@ func (q *Query) expandWildcards(ctx context.Context, conn *DB) error {
 	if q.from == nil {
 		tables[0] = q.table
 	}
-	tables = append(tables, q.joined...)
+	for _, join := range q.joined {
+		tables = append(tables, join.Table)
+	}
 
 	var expanded []selected
 	for _, item := range columns {

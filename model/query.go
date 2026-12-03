@@ -331,6 +331,16 @@ func (b *Builder[T]) LeftJoin(table, first, operator, second string) *Builder[T]
 	return b.with(b.query.LeftJoin(table, b.schema.column(first), operator, b.schema.column(second)))
 }
 
+// Joins describes the query's joins in the order they were added, as
+// [db.Query.Joins] does, so a scope can see what the query already joins.
+// It includes the joins Laravel adds: a query of related models from
+// [Related] joins a belongs_to_many relationship's join table or a through
+// relationship's intermediate table, and [Builder.OrderByCount] joins a
+// subquery named laravel_count_ and the relationship's name.
+func (b *Builder[T]) Joins() []db.JoinInfo {
+	return b.query.Joins()
+}
+
 // Distinct returns each matching model at most once, which is useful when a
 // join matches the same model row multiple times.
 func (b *Builder[T]) Distinct() *Builder[T] {

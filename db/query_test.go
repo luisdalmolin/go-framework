@@ -620,6 +620,74 @@ func TestHavingFiltersGroupsByAggregates(t *testing.T) {
 	})
 }
 
+func TestJoinsReportsTheQuerysJoins(t *testing.T) {
+	latest := db.Table("posts").Select("user_id").SelectRaw("max(created_at) as last_posted_at").GroupBy("user_id")
+	on := func(first, second string) func(q *db.Query) *db.Query {
+		return func(q *db.Query) *db.Query { return q.WhereColumn(first, "=", second) }
+	}
+	base := db.Table("users")
+	q := base.
+		Join("posts", "posts.user_id", "=", "users.id").
+		LeftJoin("comments as c", "c.post_id", "=", "posts.id").
+		RightJoin("  teams AS t ", "t.id", "=", "users.team_id").
+		JoinOn("public.roles", on("public.roles.id", "users.role_id")).
+		LeftJoinOn("tags as tg", on("tg.post_id", "posts.id")).
+		RightJoinOn("labels", on("labels.id", "posts.label_id")).
+		JoinSub(latest, "latest", "latest.user_id", "=", "users.id").
+		LeftJoinSub(latest, "previous", "previous.user_id", "=", "users.id").
+		CrossJoin("sizes")
+
+	want := []db.JoinInfo{
+		{Table: "posts", Name: "posts"},
+		{Table: "comments as c", Name: "c"},
+		{Table: "teams AS t", Name: "t"},
+		{Table: "public.roles", Name: "public.roles"},
+		{Table: "tags as tg", Name: "tg"},
+		{Table: "labels", Name: "labels"},
+		{Table: "", Name: "latest"},
+		{Table: "", Name: "previous"},
+		{Table: "sizes", Name: "sizes"},
+	}
+	if diff := cmp.Diff(want, q.Joins()); diff != "" {
+		t.Errorf("joins differ (-want +got):\n%s", diff)
+	}
+
+	if joins := base.Joins(); len(joins) != 0 {
+		t.Errorf("the query the joins were added to reports %v, want none", joins)
+	}
+	if joins := q.Join("authors", "authors.id", "=", "posts.author_id").Joins(); len(joins) != 10 || len(q.Joins()) != 9 {
+		t.Errorf("a derived query's join changed the original's: %d and %d joins, want 10 and 9", len(joins), len(q.Joins()))
+	}
+
+	got := q.Joins()
+	got[0].Name = "changed"
+	if q.Joins()[0].Name != "posts" {
+		t.Error("changing the returned joins changed the query's")
+	}
+	if failed := base.JoinOn("posts", func(q *db.Query) *db.Query { return q }); len(failed.Joins()) != 0 {
+		t.Errorf("a join that fails for want of a condition reports %v, want no joins", failed.Joins())
+	}
+
+	// A function that joins a table once sees the joins of the query it's
+	// given, including ones it added before.
+	withAuthors := func(q *db.Query) *db.Query {
+		if slices.ContainsFunc(q.Joins(), func(j db.JoinInfo) bool { return j.Name == "authors" }) {
+			return q
+		}
+		return q.Join("authors", "authors.id", "=", "posts.author_id")
+	}
+	twice := db.Table("posts").Scope(withAuthors).Scope(withAuthors)
+	if diff := cmp.Diff([]db.JoinInfo{{Table: "authors", Name: "authors"}}, twice.Joins()); diff != "" {
+		t.Errorf("joins after applying the function twice differ (-want +got):\n%s", diff)
+	}
+
+	// A query reports its own joins, not those of the queries it unions.
+	unioned := db.Table("posts").Join("users", "users.id", "=", "posts.user_id").Union(db.Table("posts").Join("tags", "tags.post_id", "=", "posts.id"))
+	if diff := cmp.Diff([]db.JoinInfo{{Table: "users", Name: "users"}}, unioned.Joins()); diff != "" {
+		t.Errorf("a union's joins differ (-want +got):\n%s", diff)
+	}
+}
+
 func TestOrderingByListsRandomlyAndAgain(t *testing.T) {
 	each(t, func(t *testing.T, conn *db.DB) {
 		posts := db.Table("dbtest_posts").On(conn)
