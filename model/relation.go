@@ -436,7 +436,8 @@ func (r *relation) base(parent, related *schema) *db.Query {
 	case hasOneThrough, hasManyThrough:
 		return r.throughBase(parent, related)
 	case morphOne, morphMany:
-		return q.Where(related.table+"."+r.morph+"_type", "=", morphNameOf(parent.model))
+		column, name := r.morphType(parent)
+		return q.Where(related.table+"."+column, "=", name)
 	case belongsToMany, morphToMany, morphedByMany:
 		table := r.joinTable(parent, related)
 		q = q.Join(table, table+"."+r.relatedColumnFor(related), "=", related.table+"."+related.key.Column)

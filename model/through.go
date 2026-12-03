@@ -47,7 +47,8 @@ func (r *relation) throughBase(parent, related *schema) *db.Query {
 	k := second.keys(intermediate, related)
 	q := second.rows(intermediate, related, nil).Join(intermediate.table, intermediate.table+"."+k.local, "=", k.remote)
 	if first.kind == morphOne || first.kind == morphMany {
-		q = q.Where(intermediate.table+"."+first.morph+"_type", "=", morphNameOf(parent.model))
+		column, name := first.morphType(parent)
+		q = q.Where(intermediate.table+"."+column, "=", name)
 	}
 
 	return first.scoped(q, intermediate)

@@ -14,20 +14,6 @@ import (
 )
 
 func TestRelationshipsDescribeAModelsRelationships(t *testing.T) {
-	describe := func(t *testing.T, of reflect.Type, name string) model.Relationship {
-		t.Helper()
-		relationships, err := model.Relationships(of)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, r := range relationships {
-			if r.Name == name {
-				return r
-			}
-		}
-		t.Fatalf("%s has no relationship %s", of, name)
-		return model.Relationship{}
-	}
 	user, article := reflect.TypeFor[User](), reflect.TypeFor[Article]()
 	episode, video, topic, remark := reflect.TypeFor[Episode](), reflect.TypeFor[Video](), reflect.TypeFor[Topic](), reflect.TypeFor[Remark]()
 
@@ -37,24 +23,25 @@ func TestRelationshipsDescribeAModelsRelationships(t *testing.T) {
 		field string
 		want  model.Relationship
 	}{
-		{"has_many", user, "Articles", model.Relationship{Name: "articles", Kind: "has_many", Related: article, LocalKey: "id", RemoteKey: "modeltest_articles.user_id"}},
-		{"has_many with keys", user, "Authored", model.Relationship{Name: "authored", Kind: "has_many", Related: article, LocalKey: "email", RemoteKey: "modeltest_articles.author_email"}},
-		{"has_one", user, "Profile", model.Relationship{Name: "profile", Kind: "has_one", Related: reflect.TypeFor[Profile](), LocalKey: "id", RemoteKey: "modeltest_profiles.user_id"}},
-		{"scope", user, "PopularArticles", model.Relationship{Name: "popular_articles", Kind: "has_many", Related: article, LocalKey: "id", RemoteKey: "modeltest_articles.user_id", Scope: "Popular"}},
-		{"of_many latest", user, "LatestArticle", model.Relationship{Name: "latest_article", Kind: "has_one", Related: article, LocalKey: "id", RemoteKey: "modeltest_articles.user_id", OfMany: &model.OfMany{Desc: true}}},
-		{"of_many min", user, "LeastVoted", model.Relationship{Name: "least_voted", Kind: "has_one", Related: article, LocalKey: "id", RemoteKey: "modeltest_articles.user_id", OfMany: &model.OfMany{Column: "votes"}}},
-		{"has_many_through", user, "ArticleComments", model.Relationship{Name: "article_comments", Kind: "has_many_through", Related: reflect.TypeFor[Comment](), LocalKey: "id", RemoteKey: "modeltest_articles.user_id", Through: []string{"articles", "comments"}}},
-		{"belongs_to", article, "Editor", model.Relationship{Name: "editor", Kind: "belongs_to", Related: user, LocalKey: "editor_id", RemoteKey: "modeltest_users.id"}},
-		{"belongs_to with keys", article, "Author", model.Relationship{Name: "author", Kind: "belongs_to", Related: user, LocalKey: "author_email", RemoteKey: "modeltest_users.email"}},
-		{"belongs_to_many", article, "Tags", model.Relationship{Name: "tags", Kind: "belongs_to_many", Related: reflect.TypeFor[Tag](), LocalKey: "id", RemoteKey: "article_tag.article_id", JoinTable: &model.JoinTable{Table: "article_tag", ParentColumn: "article_id", RelatedColumn: "tag_id"}}},
-		{"belongs_to_many with columns", article, "Labels", model.Relationship{Name: "labels", Kind: "belongs_to_many", Related: reflect.TypeFor[Tag](), LocalKey: "id", RemoteKey: "modeltest_labels.post_id", JoinTable: &model.JoinTable{Table: "modeltest_labels", ParentColumn: "post_id", RelatedColumn: "label_id"}}},
-		{"belongs_to_many with join rows", article, "Taggings", model.Relationship{Name: "taggings", Kind: "belongs_to_many", Related: reflect.TypeFor[Tag](), LocalKey: "id", RemoteKey: "article_tag.article_id", JoinTable: &model.JoinTable{Table: "article_tag", ParentColumn: "article_id", RelatedColumn: "tag_id"}}},
-		{"morph_many", episode, "Remarks", model.Relationship{Name: "remarks", Kind: "morph_many", Related: remark, LocalKey: "id", RemoteKey: "morphtest_remarks.commentable_id", Morph: &model.Morph{Column: "morphtest_remarks.commentable_type", Name: "episode"}}},
-		{"morph_many of a named model", video, "Remarks", model.Relationship{Name: "remarks", Kind: "morph_many", Related: remark, LocalKey: "id", RemoteKey: "morphtest_remarks.commentable_id", Morph: &model.Morph{Column: "morphtest_remarks.commentable_type", Name: "clip"}}},
-		{"morph_one", episode, "Cover", model.Relationship{Name: "cover", Kind: "morph_one", Related: reflect.TypeFor[Cover](), LocalKey: "id", RemoteKey: "morphtest_covers.imageable_id", Morph: &model.Morph{Column: "morphtest_covers.imageable_type", Name: "episode"}}},
-		{"morph_to", remark, "Commentable", model.Relationship{Name: "commentable", Kind: "morph_to", Related: reflect.TypeFor[Commentable](), LocalKey: "commentable_id", Morph: &model.Morph{Column: "morphtest_remarks.commentable_type"}}},
-		{"morph_to_many", episode, "Topics", model.Relationship{Name: "topics", Kind: "morph_to_many", Related: topic, LocalKey: "id", RemoteKey: "topicables.topicable_id", JoinTable: &model.JoinTable{Table: "topicables", ParentColumn: "topicable_id", RelatedColumn: "topic_id"}, Morph: &model.Morph{Column: "topicables.topicable_type", Name: "episode"}}},
-		{"morphed_by_many", topic, "Videos", model.Relationship{Name: "videos", Kind: "morphed_by_many", Related: video, LocalKey: "id", RemoteKey: "topicables.topic_id", JoinTable: &model.JoinTable{Table: "topicables", ParentColumn: "topic_id", RelatedColumn: "topicable_id"}, Morph: &model.Morph{Column: "topicables.topicable_type", Name: "clip"}}},
+		{"has_many", user, "Articles", model.Relationship{Name: "articles", Kind: model.HasMany, Related: article, LocalKey: "id", RemoteKey: "user_id"}},
+		{"has_many with keys", user, "Authored", model.Relationship{Name: "authored", Kind: model.HasMany, Related: article, LocalKey: "email", RemoteKey: "author_email"}},
+		{"has_one", user, "Profile", model.Relationship{Name: "profile", Kind: model.HasOne, Related: reflect.TypeFor[Profile](), LocalKey: "id", RemoteKey: "user_id"}},
+		{"scope", user, "PopularArticles", model.Relationship{Name: "popular_articles", Kind: model.HasMany, Related: article, LocalKey: "id", RemoteKey: "user_id", Scope: "Popular"}},
+		{"of_many latest", user, "LatestArticle", model.Relationship{Name: "latest_article", Kind: model.HasOne, Related: article, LocalKey: "id", RemoteKey: "user_id", OfMany: &model.OfMany{Desc: true}}},
+		{"of_many min", user, "LeastVoted", model.Relationship{Name: "least_voted", Kind: model.HasOne, Related: article, LocalKey: "id", RemoteKey: "user_id", OfMany: &model.OfMany{Column: "votes"}}},
+		{"has_many_through", user, "ArticleComments", model.Relationship{Name: "article_comments", Kind: model.HasManyThrough, Related: reflect.TypeFor[Comment](), Through: []string{"articles", "comments"}}},
+		{"has_one_through", user, "LatestComment", model.Relationship{Name: "latest_comment", Kind: model.HasOneThrough, Related: reflect.TypeFor[Comment](), Through: []string{"articles", "comments"}, OfMany: &model.OfMany{Desc: true}}},
+		{"belongs_to", article, "Editor", model.Relationship{Name: "editor", Kind: model.BelongsTo, Related: user, LocalKey: "editor_id", RemoteKey: "id"}},
+		{"belongs_to with keys", article, "Author", model.Relationship{Name: "author", Kind: model.BelongsTo, Related: user, LocalKey: "author_email", RemoteKey: "email"}},
+		{"belongs_to_many", article, "Tags", model.Relationship{Name: "tags", Kind: model.BelongsToMany, Related: reflect.TypeFor[Tag](), LocalKey: "id", RemoteKey: "article_id", JoinTable: &model.JoinTable{Table: "article_tag", ParentColumn: "article_id", RelatedColumn: "tag_id", RelatedKey: "id"}}},
+		{"belongs_to_many with columns", article, "Labels", model.Relationship{Name: "labels", Kind: model.BelongsToMany, Related: reflect.TypeFor[Tag](), LocalKey: "id", RemoteKey: "post_id", JoinTable: &model.JoinTable{Table: "modeltest_labels", ParentColumn: "post_id", RelatedColumn: "label_id", RelatedKey: "id"}}},
+		{"belongs_to_many with join rows", article, "Taggings", model.Relationship{Name: "taggings", Kind: model.BelongsToMany, Related: reflect.TypeFor[Tag](), LocalKey: "id", RemoteKey: "article_id", JoinTable: &model.JoinTable{Table: "article_tag", ParentColumn: "article_id", RelatedColumn: "tag_id", RelatedKey: "id"}}},
+		{"morph_many", episode, "Remarks", model.Relationship{Name: "remarks", Kind: model.MorphMany, Related: remark, LocalKey: "id", RemoteKey: "commentable_id", Morph: &model.Morph{Column: "commentable_type", Name: "episode"}}},
+		{"morph_many of a named model", video, "Remarks", model.Relationship{Name: "remarks", Kind: model.MorphMany, Related: remark, LocalKey: "id", RemoteKey: "commentable_id", Morph: &model.Morph{Column: "commentable_type", Name: "clip"}}},
+		{"morph_one", episode, "Cover", model.Relationship{Name: "cover", Kind: model.MorphOne, Related: reflect.TypeFor[Cover](), LocalKey: "id", RemoteKey: "imageable_id", Morph: &model.Morph{Column: "imageable_type", Name: "episode"}}},
+		{"morph_to", remark, "Commentable", model.Relationship{Name: "commentable", Kind: model.MorphTo, Related: reflect.TypeFor[Commentable](), LocalKey: "commentable_id", Morph: &model.Morph{Column: "commentable_type"}}},
+		{"morph_to_many", episode, "Topics", model.Relationship{Name: "topics", Kind: model.MorphToMany, Related: topic, LocalKey: "id", RemoteKey: "topicable_id", JoinTable: &model.JoinTable{Table: "topicables", ParentColumn: "topicable_id", RelatedColumn: "topic_id", RelatedKey: "id"}, Morph: &model.Morph{Column: "topicable_type", Name: "episode"}}},
+		{"morphed_by_many", topic, "Videos", model.Relationship{Name: "videos", Kind: model.MorphedByMany, Related: video, LocalKey: "id", RemoteKey: "topic_id", JoinTable: &model.JoinTable{Table: "topicables", ParentColumn: "topic_id", RelatedColumn: "topicable_id", RelatedKey: "id"}, Morph: &model.Morph{Column: "topicable_type", Name: "clip"}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got := describe(t, c.of, c.want.Name)
@@ -88,12 +75,12 @@ func TestRelationshipsDescribeAModelsRelationships(t *testing.T) {
 	}
 }
 
-func TestTableMorphNameOfAndRelationshipsOfOtherTypes(t *testing.T) {
-	if table, err := model.Table(reflect.TypeFor[User]()); err != nil || table != "modeltest_users" {
-		t.Errorf("Table(User) is %q (%v), want modeltest_users", table, err)
+func TestTableOfMorphNameOfAndRelationshipsOfOtherTypes(t *testing.T) {
+	if table, err := model.TableOf(reflect.TypeFor[User]()); err != nil || table != "modeltest_users" {
+		t.Errorf("TableOf(User) is %q (%v), want modeltest_users", table, err)
 	}
-	if table, err := model.Table(reflect.TypeFor[Profile]()); err != nil || table != "modeltest_profiles" {
-		t.Errorf("Table(Profile) is %q (%v), want modeltest_profiles", table, err)
+	if table, err := model.TableOf(reflect.TypeFor[Profile]()); err != nil || table != "modeltest_profiles" {
+		t.Errorf("TableOf(Profile) is %q (%v), want modeltest_profiles", table, err)
 	}
 	if got := model.MorphNameOf(reflect.TypeFor[Video]()); got != "clip" {
 		t.Errorf("MorphNameOf(Video) is %q, want clip from its MorphName method", got)
@@ -108,13 +95,19 @@ func TestTableMorphNameOfAndRelationshipsOfOtherTypes(t *testing.T) {
 		"holds join row": reflect.TypeFor[ArticleTag](),
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := model.Table(of); err == nil || !strings.HasPrefix(err.Error(), "model: ") {
-				t.Errorf("Table returned %v, want an error", err)
+			if _, err := model.TableOf(of); err == nil || !strings.HasPrefix(err.Error(), "model: ") {
+				t.Errorf("TableOf returned %v, want an error", err)
 			}
 			if _, err := model.Relationships(of); err == nil || !strings.HasPrefix(err.Error(), "model: ") {
 				t.Errorf("Relationships returned %v, want an error", err)
 			}
 		})
+	}
+
+	key, _ := model.KeyField(reflect.TypeFor[User]())
+	key.Index[0] = 99
+	if again, err := model.KeyField(reflect.TypeFor[User]()); err != nil || again.Index[0] == 99 {
+		t.Errorf("changing KeyField's Index changed the model's: %v (%v)", again.Index, err)
 	}
 
 	if relationships, err := model.Relationships(reflect.TypeFor[Profile]()); err != nil || len(relationships) != 0 {
@@ -129,10 +122,10 @@ func TestTableMorphNameOfAndRelationshipsOfOtherTypes(t *testing.T) {
 func TestRelationshipsDescribeTheRowsTheRelationshipReads(t *testing.T) {
 	each(t, func(t *testing.T, conn *db.DB) {
 		related(t, conn)
-		for _, name := range []string{"profile", "articles", "authored"} {
+		for _, name := range []string{"profile", "articles", "authored", "article_comments", "latest_comment"} {
 			joinsLikeHas[User](t, conn, name)
 		}
-		for _, name := range []string{"user", "editor", "author", "comments", "tags", "labels"} {
+		for _, name := range []string{"user", "editor", "author", "comments", "tags", "labels", "taggings"} {
 			joinsLikeHas[Article](t, conn, name)
 		}
 	})
@@ -158,8 +151,9 @@ func TestRelationshipsDescribePolymorphicRows(t *testing.T) {
 }
 
 // joinsLikeHas joins the rows of T's relationship called name using only
-// what Relationships, Table, and KeyField describe, and checks that the
-// join keeps the same models as Has.
+// what Relationships, TableOf, and KeyField describe, and checks that the
+// join keeps the same models as Has. An of_many relationship keeps the
+// models that have any related row, as Has does.
 func joinsLikeHas[T any](t *testing.T, conn *db.DB, name string) {
 	t.Helper()
 	ctx := conn.Context(t.Context())
@@ -168,39 +162,9 @@ func joinsLikeHas[T any](t *testing.T, conn *db.DB, name string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	table, err := model.Table(of)
-	if err != nil {
-		t.Fatal(err)
-	}
-	relationships, err := model.Relationships(of)
-	if err != nil {
-		t.Fatal(err)
-	}
-	i := slices.IndexFunc(relationships, func(r model.Relationship) bool { return r.Name == name })
-	if i < 0 {
-		t.Fatalf("%s has no relationship %s", of.Name(), name)
-	}
-	r := relationships[i]
-	relatedTable, err := model.Table(r.Related)
-	if err != nil {
-		t.Fatal(err)
-	}
-	key, err := model.KeyField(r.Related)
-	if err != nil {
-		t.Fatal(err)
-	}
-	relatedKey := relatedTable + "." + db.ColumnName(key.Name)
-
+	table := tableOf(t, of)
 	q := db.Table(table).On(conn).Select(table + ".id").Distinct().OrderBy(table + ".id")
-	if r.JoinTable != nil {
-		q = q.Join(r.JoinTable.Table, r.RemoteKey, "=", table+"."+r.LocalKey).
-			Join(relatedTable, relatedKey, "=", r.JoinTable.Table+"."+r.JoinTable.RelatedColumn)
-	} else {
-		q = q.Join(relatedTable, r.RemoteKey, "=", table+"."+r.LocalKey)
-	}
-	if r.Morph != nil {
-		q = q.Where(r.Morph.Column, "=", r.Morph.Name)
-	}
+	q, _ = joinDescribed(t, q, of, table, describe(t, of, name))
 
 	got, err := q.Pluck[int64](ctx, table+".id")
 	if err != nil {
@@ -209,4 +173,56 @@ func joinsLikeHas[T any](t *testing.T, conn *db.DB, name string) {
 	if diff := cmp.Diff(want, got, cmpopts.EquateEmpty()); diff != "" {
 		t.Errorf("%s's %s: the described join keeps other models than Has (-Has +join):\n%s", of.Name(), name, diff)
 	}
+}
+
+// joinDescribed adds to q, which reads from's rows of model of, the joins
+// that reach r's rows, following a through relationship's relationships,
+// and returns the table of the related rows.
+func joinDescribed(t *testing.T, q *db.Query, of reflect.Type, from string, r model.Relationship) (*db.Query, string) {
+	t.Helper()
+	if r.Through != nil {
+		first := describe(t, of, r.Through[0])
+		q, intermediate := joinDescribed(t, q, of, from, first)
+		return joinDescribed(t, q, first.Related, intermediate, describe(t, first.Related, r.Through[1]))
+	}
+
+	related := tableOf(t, r.Related)
+	morphTable := related
+	if r.JoinTable != nil {
+		join := r.JoinTable
+		q = q.Join(join.Table, join.Table+"."+r.RemoteKey, "=", from+"."+r.LocalKey).
+			Join(related, related+"."+join.RelatedKey, "=", join.Table+"."+join.RelatedColumn)
+		morphTable = join.Table
+	} else {
+		q = q.Join(related, related+"."+r.RemoteKey, "=", from+"."+r.LocalKey)
+	}
+	if r.Morph != nil {
+		q = q.Where(morphTable+"."+r.Morph.Column, "=", r.Morph.Name)
+	}
+
+	return q, related
+}
+
+func describe(t *testing.T, of reflect.Type, name string) model.Relationship {
+	t.Helper()
+	relationships, err := model.Relationships(of)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(relationships, func(r model.Relationship) bool { return r.Name == name })
+	if i < 0 {
+		t.Fatalf("%s has no relationship %s", of.Name(), name)
+	}
+
+	return relationships[i]
+}
+
+func tableOf(t *testing.T, of reflect.Type) string {
+	t.Helper()
+	table, err := model.TableOf(of)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return table
 }
