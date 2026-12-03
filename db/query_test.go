@@ -3,6 +3,7 @@ package db_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"slices"
@@ -643,6 +644,7 @@ func TestOrderByTakesAggregatesOfGroups(t *testing.T) {
 			{"count distinct", byUser.OrderByDesc("COUNT( DISTINCT dbtest_posts.title )"), []string{"Taylor", "Abigail"}},
 			{"sum", byUser.OrderByDesc("sum(dbtest_posts.votes)"), []string{"Abigail", "Taylor"}},
 			{"min", byUser.OrderBy("min(dbtest_posts.votes)"), []string{"Abigail", "Taylor"}},
+			{"avg", byUser.OrderByDesc("avg(dbtest_posts.votes)"), []string{"Abigail", "Taylor"}},
 			{"direction", byUser.OrderByDirection("max(dbtest_posts.votes)", db.Desc), []string{"Abigail", "Taylor"}},
 		}
 		for _, c := range cases {
@@ -662,7 +664,7 @@ func TestOrderByTakesAggregatesOfGroups(t *testing.T) {
 		if _, err := byUser.OrderBy("sum(*)").Get[struct{ Name string }](ctx); err == nil {
 			t.Error("ordering by sum(*) succeeded, want an error")
 		}
-		for _, expression := range []string{"count(id) + sum(votes)", "sum(coalesce(votes, 0))"} {
+		for _, expression := range []string{"count(id) + sum(votes)", "sum(coalesce(votes, 0))", "lower(name)"} {
 			if _, err := byUser.OrderBy(expression).Get[struct{ Name string }](ctx); err == nil || !strings.Contains(err.Error(), "OrderByRaw") {
 				t.Errorf("ordering by %s returned %v, want an error that points to OrderByRaw", expression, err)
 			}
@@ -735,8 +737,20 @@ func TestIdentQuotesNamesForTheDatabase(t *testing.T) {
 		}
 
 		// A JSON path write and an upsert resolve an Ident inside a Raw.
-		if _, err := posts.Where("title", "=", "Hello").Update(ctx, db.Values{"body->votes": db.Raw("?", db.Ident("votes"))}); err != nil {
+		hello := posts.Where("title", "=", "Hello")
+		if _, err := hello.Update(ctx, db.Values{"body": "{}"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := hello.Update(ctx, db.Values{"body->votes": db.Raw("? + ?", db.Ident("votes"), 1)}); err != nil {
 			t.Errorf("writing an Ident into a JSON path: %v", err)
+		}
+		body, err := hello.Value[string](ctx, "body")
+		var written struct{ Votes int64 }
+		if err == nil {
+			err = json.Unmarshal([]byte(body), &written)
+		}
+		if err != nil || written.Votes != 14 {
+			t.Errorf("the JSON column holds %s (%v), want votes to be Hello's 13 votes plus 1", body, err)
 		}
 		users := db.Table("dbtest_users").On(conn)
 		upsert := []db.Values{{"name": "Taylor Otwell", "email": "taylor@laravel.com"}}

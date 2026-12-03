@@ -351,12 +351,14 @@ func TestModelQueryClausesCheckAndQualifyTheirColumns(t *testing.T) {
 
 	// InOrderOf compares a column's values, so it takes no aggregate, as
 	// OrderBy does.
-	defer func() {
-		if got := fmt.Sprint(recover()); !strings.Contains(got, `has no column "max(titel)"`) {
-			t.Errorf("InOrderOf with an aggregate panicked with %q, want the missing column", got)
-		}
-	}()
-	model.Query[Post]().InOrderOf("max(titel)", "a")
+	t.Run("InOrderOf with an aggregate", func(t *testing.T) {
+		defer func() {
+			if got := fmt.Sprint(recover()); !strings.Contains(got, `has no column "max(titel)"`) {
+				t.Errorf("InOrderOf with an aggregate panicked with %q, want the missing column", got)
+			}
+		}()
+		model.Query[Post]().InOrderOf("max(titel)", "a")
+	})
 }
 
 func TestMissingAndAmbiguousModelsAreErrors(t *testing.T) {

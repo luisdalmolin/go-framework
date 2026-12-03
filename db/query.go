@@ -1122,6 +1122,9 @@ func (q *Query) OrderByDesc(column string) *Query {
 }
 
 func (q *Query) orderBy(column string, desc bool) *Query {
+	if strings.ContainsAny(column, "()") && !aggregate.MatchString(strings.TrimSpace(column)) {
+		return q.fail(fmt.Errorf("db: %s isn't a column or an aggregate of one: use OrderByRaw for other expressions", column))
+	}
 	if aggregate.MatchString(strings.TrimSpace(column)) {
 		// An aggregate isn't a column of the rows, so a cursor can't
 		// compare it, and it orders as an OrderByRaw does.

@@ -415,9 +415,10 @@ func (b *Builder[T]) OrderBySubDesc(sub *db.Query) *Builder[T] {
 }
 
 // sortColumn returns what OrderBy, OrderByDesc, and OrderByDirection sort
-// by: column, checked and qualified as orderColumn does, or an aggregate of
-// grouped rows, such as count(posts.id), which db.Query parses and quotes
-// as Having's aggregates are, unchecked against the model.
+// by: column, checked and qualified as orderColumn does, or an expression
+// with parentheses, which db.Query takes only as an aggregate of grouped
+// rows, such as count(posts.id), parsed and quoted as Having's aggregates
+// are, unchecked against the model.
 func (b *Builder[T]) sortColumn(column string) string {
 	if strings.Contains(column, "(") {
 		return column
