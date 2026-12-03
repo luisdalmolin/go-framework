@@ -106,11 +106,12 @@ func fragments(columns []selected) []fragment {
 	return out
 }
 
-// fixed returns a fragment that's the same SQL on every dialect.
+// fixed returns a fragment that's the same SQL on every dialect, apart from
+// the identifiers that [Ident] quotes for it.
 func fixed(sql string, args ...any) fragment {
 	expr := expanded(sql, args)
 
-	return func(*DB) (Expr, error) { return expr, expr.err }
+	return func(conn *DB) (Expr, error) { return conn.resolveIdents(expr) }
 }
 
 // quoted returns a fragment that's an identifier, quoted for the dialect.
@@ -467,7 +468,7 @@ func (q *Query) where(boolean, column, operator string, value any) *Query {
 func (d *DB) operand(value any) (Expr, error) {
 	switch v := value.(type) {
 	case Expr:
-		return v, v.err
+		return d.resolveIdents(v)
 	case *Query:
 		sql, args, err := v.compileSelect(d)
 		return Expr{SQL: "(" + sql + ")", Args: args}, err
@@ -1098,6 +1099,14 @@ func (d Dialect) aggregated(column string) (string, error) {
 // OrderBy appends an ascending ORDER BY clause on column. Additional calls
 // break ties left to right. JSON paths sort numerically on PostgreSQL and
 // MySQL, and lexicographically as text on MariaDB.
+//
+// column may also be an aggregate of grouped rows, as [Query.Having] takes
+// one: count(*), count(column), count(distinct column), sum(column),
+// avg(column), min(column), or max(column):
+//
+//	db.Table("posts").Select("user_id").GroupBy("user_id").OrderByDesc("count(*)")
+//
+// [Query.CursorPaginate] can't order by an aggregate.
 func (q *Query) OrderBy(column string) *Query {
 	return q.orderBy(column, false)
 }
@@ -1108,6 +1117,15 @@ func (q *Query) OrderByDesc(column string) *Query {
 }
 
 func (q *Query) orderBy(column string, desc bool) *Query {
+	if aggregate.MatchString(strings.TrimSpace(column)) {
+		// An aggregate isn't a column of the rows, so a cursor can't
+		// compare it, and it orders as an OrderByRaw does.
+		return q.order(order{desc: desc, sql: func(conn *DB) (Expr, error) {
+			sql, err := conn.dialect.aggregated(column)
+			return Expr{SQL: sql + directionSQL(desc)}, err
+		}})
+	}
+
 	return q.order(order{column, desc, sortedBy(column, desc)})
 }
 

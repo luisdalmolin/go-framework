@@ -219,7 +219,7 @@ func Cursor[T any](ctx context.Context, query string, args ...any) iter.Seq2[T, 
 	conn := connection(ctx, "db.Cursor")
 
 	return func(yield func(T, error) bool) {
-		query, args, err := expand(query, args)
+		query, args, err := conn.expandRaw(query, args)
 		if err != nil {
 			var zero T
 			yield(zero, err)

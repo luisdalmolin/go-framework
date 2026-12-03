@@ -317,6 +317,9 @@ func TestModelQueryClausesCheckAndQualifyTheirColumns(t *testing.T) {
 		"WhereFullText":          {model.Query[Post]().WhereFullText(search).OrderByRelevance(search), `"modeltest_posts"."title"`},
 		"OrderByVectorDistance":  {model.Query[Post]().OrderByVectorDistance("body", db.Vector{1, 0}), `"modeltest_posts"."body"`},
 		"GroupBy":                {model.Query[Post]().GroupBy("id"), `group by "modeltest_posts"."id"`},
+		"OrderByAggregate":       {model.Query[Post]().GroupBy("id").OrderByDesc("count(distinct id)"), `order by count(distinct "modeltest_posts"."id") desc`},
+		"OrderByJoinedAggregate": {model.Query[Post]().GroupBy("id").OrderBy("sum(comments.votes)"), `order by sum("comments"."votes") asc`},
+		"OrderByCountAll":        {model.Query[Post]().GroupBy("id").OrderBy("count(*)"), `order by count(*) asc`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			sql, _, err := test.query.ToSQL(ctx)
@@ -333,6 +336,7 @@ func TestModelQueryClausesCheckAndQualifyTheirColumns(t *testing.T) {
 		"WhereDate":         func() { model.Query[Post]().WhereDate("titel", "=", "2026-01-01") },
 		"LimitPer":          func() { model.Query[Post]().LimitPer("titel") },
 		"GroupBy":           func() { model.Query[Post]().GroupBy("id", "titel") },
+		"OrderByAggregate":  func() { model.Query[Post]().OrderByDesc("max(titel)") },
 		"WhereVector":       func() { model.Query[Post]().WhereVectorSimilarTo("titel", db.Vector{1}, 0.5) },
 	} {
 		t.Run(name, func(t *testing.T) {

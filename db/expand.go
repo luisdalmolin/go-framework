@@ -1,9 +1,11 @@
 package db
 
 import (
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -116,6 +118,63 @@ func rowValues(row reflect.Value, columns []string) ([]any, error) {
 	}
 
 	return values, nil
+}
+
+// Ident returns an [Expr] that writes name as an identifier, quoted for the
+// database the query runs on, so raw SQL can name a column or table without
+// knowing whether the database quotes with double quotes or backticks:
+//
+//	db.Table("users").
+//		LeftJoin("posts", "posts.user_id", "=", "users.id").
+//		GroupBy("users.id").
+//		OrderByRaw("count(distinct ?) desc", db.Ident("posts.id"))
+//
+// name may be qualified with a table and aliased, as in "posts.id" or
+// "users as u", and quotes as [Dialect.Quote] does. Ident works in raw
+// queries such as [Select] and [Exec], in the raw methods of [Query]
+// (SelectRaw, WhereRaw, HavingRaw, OrderByRaw, and the like), and inside a
+// [Raw] used as a value; binding it anywhere else returns an error.
+func Ident(name string) Expr {
+	return Expr{SQL: "?", Args: []any{identifier(name)}}
+}
+
+// identifier stands for an [Ident] until the query writes its SQL for a
+// connection.
+type identifier string
+
+func (i identifier) Value() (driver.Value, error) {
+	return nil, fmt.Errorf("db: db.Ident(%q) names a column, so it's for raw SQL such as OrderByRaw or db.Raw, not a value", string(i))
+}
+
+// resolveIdents writes each [Ident] in expr as an identifier quoted for the
+// connection's dialect.
+func (d *DB) resolveIdents(expr Expr) (Expr, error) {
+	if expr.err != nil || !slices.ContainsFunc(expr.Args, isIdentifier) {
+		return expr, expr.err
+	}
+	args := slices.Clone(expr.Args)
+	for i, arg := range args {
+		if name, ok := arg.(identifier); ok {
+			args[i] = Expr{SQL: d.quote(string(name))}
+		}
+	}
+	sql, args, err := expand(expr.SQL, args)
+
+	return Expr{SQL: sql, Args: args}, err
+}
+
+// expandRaw expands the [Expr] arguments of a raw query, as expand does, and
+// quotes its [Ident] arguments for the connection.
+func (d *DB) expandRaw(query string, args []any) (string, []any, error) {
+	expr, err := d.resolveIdents(expanded(query, args))
+
+	return expr.SQL, expr.Args, err
+}
+
+func isIdentifier(arg any) bool {
+	_, ok := arg.(identifier)
+
+	return ok
 }
 
 // expanded returns raw SQL with its [Expr] arguments written in place.
