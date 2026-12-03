@@ -40,9 +40,8 @@ type Query struct {
 	distinct bool
 	columns  []selected
 	joins    []fragment
-	// joined are the tables that joins read, as in "users as u", in order,
-	// with "" for a subquery.
-	joined []string
+	// joined are the joins, in order, as Joins returns them.
+	joined []Join
 	wheres []condition
 	// groups are the columns that GroupBy groups by.
 	groups  []string
@@ -294,7 +293,7 @@ func (q *Query) RightJoin(table, first, operator, second string) *Query {
 // and table.
 func (q *Query) CrossJoin(table string) *Query {
 	c := q.clone()
-	c.joined = append(c.joined, table)
+	c.joined = append(c.joined, tableJoin("cross join", table))
 	c.joins = append(c.joins, func(conn *DB) (Expr, error) {
 		return Expr{SQL: "cross join " + conn.quote(table)}, nil
 	})
@@ -312,19 +311,19 @@ func (q *Query) CrossJoin(table string) *Query {
 // Leaving on empty causes the query to return an error; use [Query.CrossJoin]
 // when no join condition is needed.
 func (q *Query) JoinOn(table string, on func(q *Query) *Query) *Query {
-	return q.joinOn("inner join", table, quoted(table), on)
+	return q.joinOn(tableJoin("inner join", table), quoted(table), on)
 }
 
 // LeftJoinOn adds a left outer join using custom join conditions built inside
 // on, as in [Query.JoinOn].
 func (q *Query) LeftJoinOn(table string, on func(q *Query) *Query) *Query {
-	return q.joinOn("left join", table, quoted(table), on)
+	return q.joinOn(tableJoin("left join", table), quoted(table), on)
 }
 
 // RightJoinOn adds a right outer join using custom join conditions built inside
 // on, as in [Query.JoinOn].
 func (q *Query) RightJoinOn(table string, on func(q *Query) *Query) *Query {
-	return q.joinOn("right join", table, quoted(table), on)
+	return q.joinOn(tableJoin("right join", table), quoted(table), on)
 }
 
 // JoinSub adds an inner join against the result set of subquery sub under
@@ -333,17 +332,17 @@ func (q *Query) RightJoinOn(table string, on func(q *Query) *Query) *Query {
 //	latest := db.Table("posts").Select("user_id").SelectRaw("max(created_at) as last_posted_at").GroupBy("user_id")
 //	q := db.Table("users").JoinSub(latest, "latest", "latest.user_id", "=", "users.id")
 func (q *Query) JoinSub(sub *Query, alias, first, operator, second string) *Query {
-	return q.joinOn("inner join", "", subquery(sub, alias), onColumns(first, operator, second))
+	return q.joinOn(Join{Kind: "inner join", Name: alias}, subquery(sub, alias), onColumns(first, operator, second))
 }
 
 // LeftJoinSub adds a left outer join against the result set of subquery sub
 // under alias.
 func (q *Query) LeftJoinSub(sub *Query, alias, first, operator, second string) *Query {
-	return q.joinOn("left join", "", subquery(sub, alias), onColumns(first, operator, second))
+	return q.joinOn(Join{Kind: "left join", Name: alias}, subquery(sub, alias), onColumns(first, operator, second))
 }
 
 func (q *Query) join(kind, table, first, operator, second string) *Query {
-	return q.joinOn(kind, table, quoted(table), onColumns(first, operator, second))
+	return q.joinOn(tableJoin(kind, table), quoted(table), onColumns(first, operator, second))
 }
 
 // onColumns returns the condition of a join that compares two columns.
@@ -351,19 +350,19 @@ func onColumns(first, operator, second string) func(q *Query) *Query {
 	return func(q *Query) *Query { return q.WhereColumn(first, operator, second) }
 }
 
-// joinOn adds a join of source, which reads table, or a subquery when
-// table is "".
-func (q *Query) joinOn(kind, table string, source fragment, on func(q *Query) *Query) *Query {
+// joinOn adds join, a join of source, which reads join's table, or a
+// subquery when its table is "".
+func (q *Query) joinOn(join Join, source fragment, on func(q *Query) *Query) *Query {
 	inner := on(&Query{table: q.table})
 	if inner.err != nil {
 		return q.fail(inner.err)
 	}
 	if len(inner.wheres) == 0 {
-		return q.fail(fmt.Errorf("db: a %s needs a condition: add one in the function, or use CrossJoin", kind))
+		return q.fail(fmt.Errorf("db: a %s needs a condition: add one in the function, or use CrossJoin", join.Kind))
 	}
 
 	c := q.clone()
-	c.joined = append(c.joined, table)
+	c.joined = append(c.joined, join)
 	c.joins = append(c.joins, func(conn *DB) (Expr, error) {
 		table, err := source(conn)
 		if err != nil {
@@ -371,10 +370,45 @@ func (q *Query) joinOn(kind, table string, source fragment, on func(q *Query) *Q
 		}
 		condition, args, err := conditionSQL(conn, inner.wheres)
 
-		return Expr{SQL: kind + " " + table.SQL + " on " + condition, Args: append(table.Args, args...)}, err
+		return Expr{SQL: join.Kind + " " + table.SQL + " on " + condition, Args: append(table.Args, args...)}, err
 	})
 
 	return c
+}
+
+// A Join is one of a query's joins, as [Query.Joins] reports it.
+type Join struct {
+	// Kind is the join's SQL: "inner join", "left join", "right join", or
+	// "cross join".
+	Kind string
+	// Table is the joined table as the join names it, such as "users" or
+	// "users as u", or "" for a subquery from JoinSub or LeftJoinSub.
+	Table string
+	// Name is what the query calls the joined rows, which qualifies their
+	// columns: the table's alias, the table, or the subquery's alias.
+	Name string
+}
+
+// Joins returns the query's joins in the order they were added, so code
+// that receives a query, such as a scope from a package, can see what it
+// already joins, and join a table only once:
+//
+//	joinsUsers := slices.ContainsFunc(q.Joins(), func(j db.Join) bool { return j.Name == "users" })
+//
+// The query keeps its own joins, so changing the returned slice doesn't
+// change the query.
+func (q *Query) Joins() []Join {
+	return slices.Clone(q.joined)
+}
+
+// tableJoin describes a join of kind that reads table.
+func tableJoin(kind, table string) Join {
+	name := strings.TrimSpace(table)
+	if _, alias, ok := cutAlias(table); ok {
+		name = alias
+	}
+
+	return Join{Kind: kind, Table: table, Name: name}
 }
 
 var operators = []string{"=", "<>", "!=", "<", "<=", ">", ">=", "like", "not like"}

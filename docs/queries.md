@@ -727,6 +727,21 @@ totals := db.Table("orders").Select("user_id").SelectRaw("sum(total) as spent").
 bigSpenders, err := db.TableSub(totals, "totals").WhereGt("spent", 1000).Pluck[int64](ctx, "user_id")
 ```
 
+Joining the same table twice without an alias is an error, so code that adds a join to a query it was given, such as a [scope](models.md#scopes) from a package, may need to know what the query already joins. `Joins` returns each join's kind, table, and the name that qualifies its columns (the alias, or the table):
+
+```go
+func WithAuthors(q *db.Query) *db.Query {
+	joined := slices.ContainsFunc(q.Joins(), func(j db.Join) bool { return j.Name == "users" })
+	if joined {
+		return q
+	}
+
+	return q.Join("users", "users.id", "=", "posts.user_id")
+}
+```
+
+A join of a subquery from `JoinSub` has an empty `Table` and its alias as its `Name`. Model queries have the same `Joins` method.
+
 <a name="unions"></a>
 ## Unions
 

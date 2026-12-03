@@ -620,6 +620,46 @@ func TestHavingFiltersGroupsByAggregates(t *testing.T) {
 	})
 }
 
+func TestJoinsReportsTheQuerysJoins(t *testing.T) {
+	latest := db.Table("posts").Select("user_id").SelectRaw("max(created_at) as last_posted_at").GroupBy("user_id")
+	base := db.Table("users")
+	q := base.
+		Join("posts", "posts.user_id", "=", "users.id").
+		LeftJoin("comments as c", "c.post_id", "=", "posts.id").
+		RightJoinOn("teams AS t", func(q *db.Query) *db.Query { return q.WhereColumn("t.id", "=", "users.team_id") }).
+		JoinSub(latest, "latest", "latest.user_id", "=", "users.id").
+		LeftJoinSub(latest, "previous", "previous.user_id", "=", "users.id").
+		CrossJoin("sizes")
+
+	want := []db.Join{
+		{Kind: "inner join", Table: "posts", Name: "posts"},
+		{Kind: "left join", Table: "comments as c", Name: "c"},
+		{Kind: "right join", Table: "teams AS t", Name: "t"},
+		{Kind: "inner join", Table: "", Name: "latest"},
+		{Kind: "left join", Table: "", Name: "previous"},
+		{Kind: "cross join", Table: "sizes", Name: "sizes"},
+	}
+	if diff := cmp.Diff(want, q.Joins()); diff != "" {
+		t.Errorf("joins differ (-want +got):\n%s", diff)
+	}
+
+	if joins := base.Joins(); len(joins) != 0 {
+		t.Errorf("the query the joins were added to reports %v, want none", joins)
+	}
+	if joins := q.Join("tags", "tags.id", "=", "posts.tag_id").Joins(); len(joins) != 7 || len(q.Joins()) != 6 {
+		t.Errorf("a derived query's join changed the original's: %d and %d joins, want 7 and 6", len(joins), len(q.Joins()))
+	}
+
+	got := q.Joins()
+	got[0].Name = "changed"
+	if q.Joins()[0].Name != "posts" {
+		t.Error("changing the returned joins changed the query's")
+	}
+	if failed := base.JoinOn("posts", func(q *db.Query) *db.Query { return q }); len(failed.Joins()) != 0 {
+		t.Errorf("a join that fails for want of a condition reports %v, want no joins", failed.Joins())
+	}
+}
+
 func TestOrderingByListsRandomlyAndAgain(t *testing.T) {
 	each(t, func(t *testing.T, conn *db.DB) {
 		posts := db.Table("dbtest_posts").On(conn)

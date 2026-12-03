@@ -331,6 +331,14 @@ func (b *Builder[T]) LeftJoin(table, first, operator, second string) *Builder[T]
 	return b.with(b.query.LeftJoin(table, b.schema.column(first), operator, b.schema.column(second)))
 }
 
+// Joins returns the query's joins in the order they were added, as
+// [db.Query.Joins] describes, so a scope can see what the query already
+// joins. A query of related models through a join table, from [Related],
+// includes the join of that table.
+func (b *Builder[T]) Joins() []db.Join {
+	return b.query.Joins()
+}
+
 // Distinct returns each matching model at most once, which is useful when a
 // join matches the same model row multiple times.
 func (b *Builder[T]) Distinct() *Builder[T] {

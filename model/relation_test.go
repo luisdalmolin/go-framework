@@ -1937,3 +1937,19 @@ func TestWhereRelationFiltersBySingleRelatedCondition(t *testing.T) {
 		}
 	})
 }
+
+func TestBuilderJoinsReportsTheQuerysJoins(t *testing.T) {
+	joined := model.Query[Article]().Join("modeltest_users as u", "u.id", "=", "user_id").Joins()
+	if diff := cmp.Diff([]db.Join{{Kind: "inner join", Table: "modeltest_users as u", Name: "u"}}, joined); diff != "" {
+		t.Errorf("joins differ (-want +got):\n%s", diff)
+	}
+
+	// A query of related models through a join table joins that table.
+	tags := model.Related[Tag](&Article{ID: 1}, "tags").Joins()
+	if diff := cmp.Diff([]db.Join{{Kind: "inner join", Table: "article_tag", Name: "article_tag"}}, tags); diff != "" {
+		t.Errorf("joins of a belongs_to_many query differ (-want +got):\n%s", diff)
+	}
+	if joins := model.Query[Article]().Has("comments").Joins(); len(joins) != 0 {
+		t.Errorf("Has reports joins %v, want none, since it filters with a subquery", joins)
+	}
+}
