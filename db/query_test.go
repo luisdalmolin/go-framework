@@ -681,7 +681,7 @@ func TestJoinsReportsTheQuerysJoins(t *testing.T) {
 		t.Errorf("joins after applying the function twice differ (-want +got):\n%s", diff)
 	}
 
-	// A union's own joins are its members', not the union's.
+	// A query reports its own joins, not those of the queries it unions.
 	unioned := db.Table("posts").Join("users", "users.id", "=", "posts.user_id").Union(db.Table("posts").Join("tags", "tags.post_id", "=", "posts.id"))
 	if diff := cmp.Diff([]db.JoinInfo{{Table: "users", Name: "users"}}, unioned.Joins()); diff != "" {
 		t.Errorf("a union's joins differ (-want +got):\n%s", diff)

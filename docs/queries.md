@@ -740,7 +740,7 @@ func WithAuthors(q *db.Query) *db.Query {
 }
 ```
 
-`Joins` describes the query's own joins only, not the table it reads from or the joins of its unions. A join of a subquery from `JoinSub` has an empty `Table` and its alias as its `Name`. Model queries have the same `Joins` method, which also describes the joins Laravel adds, such as a `belongs_to_many` relationship's join table.
+`Joins` describes the query's own joins only, not the table it reads from or the joins of its unions and subqueries. A join of a subquery from `JoinSub` has an empty `Table` and its alias as its `Name`. Model queries have the same `Joins` method, which also describes the joins Laravel adds, such as a `belongs_to_many` relationship's join table.
 
 <a name="unions"></a>
 ## Unions
