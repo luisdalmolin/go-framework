@@ -3,6 +3,7 @@ package db_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"slices"
@@ -14,6 +15,7 @@ import (
 
 	"go.laravel.com/db"
 	"go.laravel.com/numeric"
+	"go.laravel.com/pagination"
 	"go.laravel.com/validation"
 )
 
@@ -616,6 +618,160 @@ func TestHavingFiltersGroupsByAggregates(t *testing.T) {
 
 		if _, err := byUser.Having("sum(*)", ">", 1).Count(ctx); err == nil {
 			t.Error("sum(*) counted, want an error")
+		}
+	})
+}
+
+func TestOrderByTakesAggregatesOfGroups(t *testing.T) {
+	each(t, func(t *testing.T, conn *db.DB) {
+		ctx := conn.Context(t.Context())
+		// Taylor has 3 posts with 611 votes; Abigail has 2 with 701.
+		abigail := insert(t, conn, "dbtest_users", db.Values{"name": "Abigail", "email": "abigail@laravel.com"})
+		insert(t, conn, "dbtest_posts", db.Values{"user_id": abigail, "title": "First", "votes": 700})
+		insert(t, conn, "dbtest_posts", db.Values{"user_id": abigail, "title": "Second", "votes": 1})
+		byUser := db.Table("dbtest_users").On(conn).
+			Join("dbtest_posts", "dbtest_posts.user_id", "=", "dbtest_users.id").
+			Select("dbtest_users.name").
+			GroupBy("dbtest_users.id", "dbtest_users.name")
+
+		cases := []struct {
+			name  string
+			query *db.Query
+			want  []string
+		}{
+			{"count desc", byUser.OrderByDesc("count(*)"), []string{"Taylor", "Abigail"}},
+			{"count of a column", byUser.OrderBy("count(dbtest_posts.id)"), []string{"Abigail", "Taylor"}},
+			{"count distinct", byUser.OrderByDesc("COUNT( DISTINCT dbtest_posts.title )"), []string{"Taylor", "Abigail"}},
+			{"sum", byUser.OrderByDesc("sum(dbtest_posts.votes)"), []string{"Abigail", "Taylor"}},
+			{"min", byUser.OrderBy("min(dbtest_posts.votes)"), []string{"Abigail", "Taylor"}},
+			{"avg", byUser.OrderByDesc("avg(dbtest_posts.votes)"), []string{"Abigail", "Taylor"}},
+			{"direction", byUser.OrderByDirection("max(dbtest_posts.votes)", db.Desc), []string{"Abigail", "Taylor"}},
+		}
+		for _, c := range cases {
+			got, err := c.query.Pluck[string](ctx, "name")
+			if err != nil {
+				t.Fatalf("%s: %v", c.name, err)
+			}
+			if diff := cmp.Diff(c.want, got); diff != "" {
+				t.Errorf("%s: names differ (-want +got):\n%s", c.name, diff)
+			}
+		}
+
+		sql, _, err := byUser.OrderByDesc("sum(dbtest_posts.votes)").ToSQL(ctx)
+		if want := "order by sum(" + conn.Dialect().Quote("dbtest_posts.votes") + ") desc"; err != nil || !strings.Contains(sql, want) {
+			t.Errorf("the query is %s (%v), want it to contain %s", sql, err, want)
+		}
+		if _, err := byUser.OrderBy("sum(*)").Get[struct{ Name string }](ctx); err == nil {
+			t.Error("ordering by sum(*) succeeded, want an error")
+		}
+		for _, expression := range []string{"count(id) + sum(votes)", "sum(coalesce(votes, 0))", "lower(name)"} {
+			if _, err := byUser.OrderBy(expression).Get[struct{ Name string }](ctx); err == nil || !strings.Contains(err.Error(), "OrderByRaw") {
+				t.Errorf("ordering by %s returned %v, want an error that points to OrderByRaw", expression, err)
+			}
+		}
+		if _, err := byUser.OrderByDesc("count(*)").CursorPaginate[struct{ Name string }](ctx, pagination.Page{Size: 1}); err == nil || !strings.Contains(err.Error(), "orders by columns only") {
+			t.Errorf("CursorPaginate by an aggregate returned %v, want the error for orders that aren't columns", err)
+		}
+	})
+}
+
+func TestIdentQuotesNamesForTheDatabase(t *testing.T) {
+	each(t, func(t *testing.T, conn *db.DB) {
+		ctx := conn.Context(t.Context())
+		posts := db.Table("dbtest_posts").On(conn)
+		votes := conn.Dialect().Quote("dbtest_posts.votes")
+
+		ordered := posts.OrderByRaw("? desc", db.Ident("dbtest_posts.votes"))
+		sql, args, err := ordered.ToSQL(ctx)
+		if err != nil || !strings.Contains(sql, "order by "+votes+" desc") || len(args) != 0 {
+			t.Errorf("OrderByRaw with Ident is %s %v (%v), want it to order by %s with no arguments", sql, args, err, votes)
+		}
+		if diff := cmp.Diff([]string{"Draft", "Popular", "Hello"}, titles(t, ordered)); diff != "" {
+			t.Errorf("OrderByRaw titles differ (-want +got):\n%s", diff)
+		}
+
+		// Idents mix with bound values, which keep their order.
+		cases := []struct {
+			name  string
+			query *db.Query
+			want  []string
+		}{
+			{"WhereRaw", posts.WhereRaw("? > ?", db.Ident("votes"), 50).OrderBy("id"), []string{"Popular", "Draft"}},
+			{"Raw as a value", posts.WhereGt("votes", db.Raw("? * ?", db.Ident("user_id"), 50)).OrderBy("id"), []string{"Popular", "Draft"}},
+			{"an alias", db.Table("dbtest_posts as p").On(conn).WhereRaw("? < ?", db.Ident("p.votes"), 100).OrderByRaw("? asc", db.Ident("p.votes")), []string{"Hello", "Popular"}},
+		}
+		for _, c := range cases {
+			if diff := cmp.Diff(c.want, titles(t, c.query)); diff != "" {
+				t.Errorf("%s: titles differ (-want +got):\n%s", c.name, diff)
+			}
+		}
+
+		selected, err := posts.Select("title").SelectRaw("? * ? as doubled", db.Ident("votes"), 2).OrderBy("id").Get[struct {
+			Title   string
+			Doubled int64
+		}](ctx)
+		if err != nil || len(selected) != 3 || selected[0].Doubled != 24 {
+			t.Errorf("SelectRaw with Ident read %v (%v), want Hello doubled to 24", selected, err)
+		}
+
+		raw, err := db.Select[string](ctx, "select ? from dbtest_posts where ? > ? and title <> '?' order by ?", db.Ident("title"), db.Ident("votes"), 50, db.Ident("id"))
+		if diff := cmp.Diff([]string{"Popular", "Draft"}, raw); err != nil || diff != "" {
+			t.Errorf("a raw query with Ident read %v (%v), want Popular and Draft", raw, err)
+		}
+		var cursored []string
+		for title, err := range db.Cursor[string](ctx, "select ? from dbtest_posts where ? in (?) order by id", db.Ident("title"), db.Ident("title"), db.In([]string{"Hello", "Draft"})) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			cursored = append(cursored, title)
+		}
+		if diff := cmp.Diff([]string{"Hello", "Draft"}, cursored); diff != "" {
+			t.Errorf("Cursor with Ident and In titles differ (-want +got):\n%s", diff)
+		}
+		if _, err := db.Exec(ctx, "update dbtest_posts set ? = ? + ? where ? = ?", db.Ident("votes"), db.Ident("votes"), 1, db.Ident("title"), "Hello"); err != nil {
+			t.Fatal(err)
+		}
+		grouped, err := posts.Select("user_id").GroupBy("user_id").HavingRaw("sum(?) > ?", db.Ident("votes"), 600).Pluck[int64](ctx, "user_id")
+		if err != nil || len(grouped) != 1 {
+			t.Errorf("HavingRaw with Ident read %v (%v), want Taylor's 612 votes", grouped, err)
+		}
+
+		// A JSON path write and an upsert resolve an Ident inside a Raw.
+		hello := posts.Where("title", "=", "Hello")
+		if _, err := hello.Update(ctx, db.Values{"body": "{}"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := hello.Update(ctx, db.Values{"body->votes": db.Raw("? + ?", db.Ident("votes"), 1)}); err != nil {
+			t.Errorf("writing an Ident into a JSON path: %v", err)
+		}
+		body, err := hello.Value[string](ctx, "body")
+		var written struct{ Votes int64 }
+		if err == nil {
+			err = json.Unmarshal([]byte(body), &written)
+		}
+		if err != nil || written.Votes != 14 {
+			t.Errorf("the JSON column holds %s (%v), want votes to be Hello's 13 votes plus 1", body, err)
+		}
+		users := db.Table("dbtest_users").On(conn)
+		upsert := []db.Values{{"name": "Taylor Otwell", "email": "taylor@laravel.com"}}
+		set := db.Values{"name": db.Excluded("name"), "email": db.Raw("?", db.Ident("dbtest_users.email"))}
+		if _, err := users.UpsertSet(ctx, upsert, []string{"email"}, set); err != nil {
+			t.Errorf("UpsertSet with Ident and Excluded: %v", err)
+		}
+		if name, err := users.Where("email", "=", "taylor@laravel.com").Value[string](ctx, "name"); err != nil || name != "Taylor Otwell" {
+			t.Errorf("the upserted name is %q (%v), want Taylor Otwell", name, err)
+		}
+
+		// A quote inside the name stays inside the identifier.
+		_, _, err = posts.OrderByRaw("?", db.Ident(`votes" desc, id --`)).ToSQL(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := posts.OrderByRaw("?", db.Ident(`votes" desc, id --`)).Get[struct{ Title string }](ctx); err == nil {
+			t.Error("ordering by a column named with a quote succeeded, want the database to find no such column")
+		}
+		if _, err := posts.OrderByRaw("?", db.Ident(" ")).Get[struct{ Title string }](ctx); err == nil || !strings.Contains(err.Error(), "empty") {
+			t.Errorf("an empty Ident returned %v, want an error that says it's empty", err)
 		}
 	})
 }

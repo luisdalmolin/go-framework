@@ -383,14 +383,21 @@ func (b *Builder[T]) UnionAll(other *Builder[T]) *Builder[T] {
 }
 
 // OrderBy sorts models by column in ascending order. Additional OrderBy calls
-// break ties in earlier sort columns.
+// break ties in earlier sort columns. column may also be an aggregate of
+// grouped rows, as [db.Query.OrderBy] describes. Like [Builder.Having]'s, an
+// aggregate isn't checked against T, so qualify its column with its table:
+//
+//	model.Query[User]().
+//		LeftJoin("posts", "posts.user_id", "=", "id").
+//		GroupBy("id").
+//		OrderByDesc("count(posts.id)")
 func (b *Builder[T]) OrderBy(column string) *Builder[T] {
-	return b.with(b.query.OrderBy(b.orderColumn(column)))
+	return b.with(b.query.OrderBy(b.sortColumn(column)))
 }
 
 // OrderByDesc sorts models by column in descending order.
 func (b *Builder[T]) OrderByDesc(column string) *Builder[T] {
-	return b.with(b.query.OrderByDesc(b.orderColumn(column)))
+	return b.with(b.query.OrderByDesc(b.sortColumn(column)))
 }
 
 // OrderBySub sorts models in ascending order by a scalar subquery returning
@@ -405,6 +412,19 @@ func (b *Builder[T]) OrderBySub(sub *db.Query) *Builder[T] {
 // OrderBySubDesc sorts models in descending order by a scalar subquery.
 func (b *Builder[T]) OrderBySubDesc(sub *db.Query) *Builder[T] {
 	return b.with(b.query.OrderBySubDesc(sub))
+}
+
+// sortColumn returns what OrderBy, OrderByDesc, and OrderByDirection sort
+// by: column, checked and qualified as orderColumn does, or an expression
+// with parentheses, which db.Query takes only as an aggregate of grouped
+// rows, such as count(posts.id), parsed and quoted as Having's aggregates
+// are, unchecked against the model.
+func (b *Builder[T]) sortColumn(column string) string {
+	if strings.Contains(column, "(") {
+		return column
+	}
+
+	return b.orderColumn(column)
 }
 
 // orderColumn checks a column an order names, and qualifies it with the

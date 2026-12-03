@@ -335,6 +335,17 @@ users, err := db.Select[models.User](ctx, "select * from users where role in (?)
 
 An empty slice returns an error without running the query, because `in ()` isn't valid SQL, so check for one first when the list comes from input. A slice passed without `db.In` binds as a single value, which most drivers refuse.
 
+A `?` binds a value, not a name. To put a column or table name in the query (for example, a sort column picked from an allow-list), pass it with `db.Ident`, which quotes it for the database, with double quotes on PostgreSQL and SQLite and backticks on MySQL and MariaDB:
+
+```go
+sort := "created_at" // checked against an allow-list
+
+users, err := db.Select[models.User](ctx, "select * from users order by ? desc", db.Ident(sort))
+```
+
+> [!WARNING]
+> `db.Ident` quotes the name, so it can't break out into other SQL, but it can still name any column or table. Check names that come from input against the ones you allow.
+
 <a name="inserting-many-rows"></a>
 #### Inserting many rows
 

@@ -332,6 +332,11 @@ func (q *Query) updateSQL(conn *DB, values Values) (string, []any, error) {
 		}
 		path.column = unqualified(path.column)
 		paths[column] = path
+		if expr, ok := value.(Expr); ok {
+			if value, err = conn.resolveIdents(expr); err != nil {
+				return "", nil, err
+			}
+		}
 		writes[path.column] = append(writes[path.column], jsonWrite{path.steps, value})
 	}
 	for _, w := range writes {

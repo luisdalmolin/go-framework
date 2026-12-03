@@ -317,6 +317,10 @@ func TestModelQueryClausesCheckAndQualifyTheirColumns(t *testing.T) {
 		"WhereFullText":          {model.Query[Post]().WhereFullText(search).OrderByRelevance(search), `"modeltest_posts"."title"`},
 		"OrderByVectorDistance":  {model.Query[Post]().OrderByVectorDistance("body", db.Vector{1, 0}), `"modeltest_posts"."body"`},
 		"GroupBy":                {model.Query[Post]().GroupBy("id"), `group by "modeltest_posts"."id"`},
+		"OrderByAggregate":       {model.Query[Post]().GroupBy("id").OrderByDesc("COUNT( DISTINCT modeltest_posts.id )"), `order by count(distinct "modeltest_posts"."id") desc`},
+		"OrderByJoinedAggregate": {model.Query[Post]().GroupBy("id").OrderBy("sum(comments.votes)"), `order by sum("comments"."votes") asc`},
+		"OrderByCountAll":        {model.Query[Post]().GroupBy("id").OrderBy("count( * )"), `order by count(*) asc`},
+		"OrderByDirection":       {model.Query[Post]().GroupBy("id").OrderByDirection("max(comments.votes)", db.Desc), `order by max("comments"."votes") desc`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			sql, _, err := test.query.ToSQL(ctx)
@@ -344,6 +348,17 @@ func TestModelQueryClausesCheckAndQualifyTheirColumns(t *testing.T) {
 			use()
 		})
 	}
+
+	// InOrderOf compares a column's values, so it takes no aggregate, as
+	// OrderBy does.
+	t.Run("InOrderOf with an aggregate", func(t *testing.T) {
+		defer func() {
+			if got := fmt.Sprint(recover()); !strings.Contains(got, `has no column "max(titel)"`) {
+				t.Errorf("InOrderOf with an aggregate panicked with %q, want the missing column", got)
+			}
+		}()
+		model.Query[Post]().InOrderOf("max(titel)", "a")
+	})
 }
 
 func TestMissingAndAmbiguousModelsAreErrors(t *testing.T) {

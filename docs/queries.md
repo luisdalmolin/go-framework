@@ -611,6 +611,19 @@ authors, err := db.Table("posts").
 	Get[authorCount](ctx)
 ```
 
+`OrderBy` and `OrderByDesc` take the same aggregate expressions as `Having`, so you can sort the groups, such as the most prolific authors first:
+
+```go
+authors, err := db.Table("posts").
+	Select("user_id").
+	SelectRaw("count(*) as posts").
+	GroupBy("user_id").
+	OrderByDesc("count(*)").
+	Get[authorCount](ctx)
+```
+
+An aggregate isn't a column of the rows, so `CursorPaginate` can't order by one; use `Paginate` instead. For any other expression, such as `count(*) + sum(votes)`, use `OrderByRaw`.
+
 You may use `Limit` and `Offset` to restrict how many rows are returned or skip a given number of rows. The `ForPage(page, perPage)` method sets both at once using 1-based page numbers:
 
 ```go
@@ -781,6 +794,18 @@ To use an expression where a value goes (for example, posts with more than twice
 ```go
 db.Table("posts").WhereGt("votes", db.Raw("downvotes * ?", 2))
 ```
+
+Raw SQL is written once for every database, but databases quote names differently: PostgreSQL and SQLite use double quotes, while MySQL and MariaDB use backticks. To name a column or table inside raw SQL (for example, when the SQL comes from a package that doesn't know which database it runs on), pass it as an argument with `db.Ident`. Laravel quotes it for the database the query runs on, in place of its `?`:
+
+```go
+db.Table("users").
+	LeftJoin("posts", "posts.user_id", "=", "users.id").
+	Select("users.name").
+	GroupBy("users.id", "users.name").
+	OrderByRaw("count(distinct ?) desc, ?", db.Ident("posts.id"), db.Ident("users.name"))
+```
+
+`db.Ident` takes a name qualified with its table and an alias, like `posts.id` or `users as u`, but not a JSON path. It works in the raw methods, in a `db.Raw`, and in [raw queries](database.md#binding-values). Where a value goes, it reads the column, so `WhereGt("votes", db.Ident("downvotes"))` compares two columns, as `WhereColumn` does.
 
 > [!WARNING]
 > Laravel embeds a raw expression's SQL in the query verbatim. Pass input as an argument for a `?`, and never build the SQL string from user input.

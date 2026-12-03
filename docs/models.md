@@ -626,6 +626,16 @@ users, err := model.Query[models.User]().OrderBySubDesc(lastLogin).Get(r)
 
 To sort by a relationship count, check out [ordering by a relationship count](model-relationships.md#filtering-by-the-number-of-related-models).
 
+When you group a model query yourself, such as after a join, `OrderBy` and `OrderByDesc` also take an aggregate like `count(posts.id)` or `sum(posts.votes)`, as [the query builder's](queries.md#ordering-grouping-limit-and-offset) do. As with `Having`, Laravel doesn't check the column inside an aggregate against the model, so qualify it with its table:
+
+```go
+users, err := model.Query[models.User]().
+	LeftJoin("posts", "posts.user_id", "=", "id").
+	GroupBy("id").
+	OrderByDesc("count(posts.id)").
+	Get(r)
+```
+
 To sort rows in a custom domain order rather than alphabetically or numerically (like urgent support tickets before high-priority tickets), use `InOrderOf`. Rows whose value isn't in the list appear last:
 
 ```go
