@@ -222,8 +222,9 @@ type OfMany struct {
 //
 // It returns an error if t isn't a model. It panics, as using the
 // relationship would, if a through relationship names a relationship the
-// models don't have, or a polymorphic one names columns they don't have;
-// it doesn't check scope methods, which run when a query uses them.
+// models don't have, or a polymorphic one names a morph_to relationship or
+// columns they don't have; it doesn't check scope methods, which run when a
+// query uses them.
 func Relationships(t reflect.Type) ([]Relationship, error) {
 	if _, err := KeyField(t); err != nil {
 		return nil, err
