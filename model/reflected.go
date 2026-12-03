@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 
 	"go.laravel.com/db"
 	"go.laravel.com/internal/hooks"
@@ -75,4 +76,165 @@ func WithoutRelations(m reflect.Value) reflect.Value {
 	}
 
 	return copied
+}
+
+// Table returns the table of model type t, for reflection-based callers:
+// the plural snake_case form of its type name, or what its TableName method
+// returns. It returns an error if t isn't a model.
+func Table(t reflect.Type) (string, error) {
+	if _, err := KeyField(t); err != nil {
+		return "", err
+	}
+
+	return schemaFor(t).table, nil
+}
+
+// MorphNameOf returns the morph name of model type t, as [MorphName] does
+// for a type known only by reflection: what its MorphName method returns,
+// or its type name in snake case.
+func MorphNameOf(t reflect.Type) string {
+	return morphNameOf(t)
+}
+
+// A Relationship describes a relationship field of a model, as
+// [Relationships] returns it. Its columns are the ones the relationship
+// reads: a key, table, or column that the field's tag leaves out holds the
+// default that Laravel uses for it.
+type Relationship struct {
+	// Name is the relationship's name, the field's name in snake case, as
+	// With, Has, and Related take it, such as published_posts.
+	Name string
+	// Field is the relationship's struct field. Its Index is the field's
+	// path from the model, as [reflect.Value.FieldByIndex] takes it.
+	Field reflect.StructField
+	// Kind is the relationship's kind, as its tag names it: belongs_to,
+	// has_one, has_many, belongs_to_many, has_one_through,
+	// has_many_through, morph_to, morph_one, morph_many, morph_to_many, or
+	// morphed_by_many.
+	Kind string
+	// Related is the related model. A belongs_to_many field whose elements
+	// hold a join row reads the model they embed. A morph_to relationship's
+	// is the interface that its models implement.
+	Related reflect.Type
+
+	// LocalKey is the column of the model's table whose value finds the
+	// related rows, such as id for has_many or user_id for belongs_to. A
+	// morph_to relationship's is its key column, such as commentable_id.
+	LocalKey string
+	// RemoteKey is the column, qualified with its table, that holds
+	// LocalKey's value: on the related table, such as posts.user_id or
+	// users.id, on the join table of a many-to-many relationship, such as
+	// post_tag.post_id, or on the intermediate table of a through
+	// relationship, such as environments.project_id. A morph_to
+	// relationship has none, since each of its models has its own key.
+	RemoteKey string
+
+	// JoinTable is the join table of a belongs_to_many, morph_to_many, or
+	// morphed_by_many relationship, or nil.
+	JoinTable *JoinTable
+	// Morph is the type column of a polymorphic relationship and the morph
+	// name it holds for these rows, or nil.
+	Morph *Morph
+	// Through names a through relationship's relationships: the model's
+	// relationship to the intermediate model, then the intermediate model's
+	// relationship to the related model. Describe each with Relationships.
+	Through []string
+	// Scope is the name of the related model's method that keeps the related
+	// rows the relationship holds, from its scope option, or "".
+	Scope string
+	// OfMany is how a has_one, morph_one, or has_one_through relationship
+	// picks one of many related rows, from its of_many option, or nil.
+	OfMany *OfMany
+}
+
+// A JoinTable is the table that links the models of a many-to-many
+// relationship, and its columns.
+type JoinTable struct {
+	// Table is the join table, such as post_tag.
+	Table string
+	// ParentColumn is the join table's column that holds the model's key,
+	// such as post_id.
+	ParentColumn string
+	// RelatedColumn is the join table's column that holds the related
+	// model's key, such as tag_id.
+	RelatedColumn string
+}
+
+// A Morph is the type column of a polymorphic relationship, and the morph
+// name that it holds for the relationship's rows.
+type Morph struct {
+	// Column is the type column, qualified with its table, such as
+	// comments.commentable_type or taggables.taggable_type.
+	Column string
+	// Name is the morph name the column holds for the relationship's rows,
+	// such as post, or "" for a morph_to relationship, whose rows hold the
+	// names of several models.
+	Name string
+}
+
+// OfMany is how a relationship picks one of many related rows: the one
+// with the largest value of Column, or with Desc false, the smallest, with
+// ties broken by the key in the same direction. An empty Column picks by
+// the key, as of_many=latest and of_many=oldest do.
+type OfMany struct {
+	Column string
+	Desc   bool
+}
+
+// Relationships describes the relationships that model type t declares, in
+// the order of its fields, for reflection-based callers such as admin
+// panels, API generators, and query packages that walk a model's
+// relationships:
+//
+//	relationships, err := model.Relationships(reflect.TypeFor[Post]())
+//	for _, r := range relationships {
+//		fmt.Println(r.Name, r.Kind, r.Related, r.LocalKey, r.RemoteKey)
+//	}
+//
+// It returns an error if t isn't a model, and panics, as using the
+// relationship would, if a relationship is declared wrongly, such as a
+// through relationship that names no relationship of t.
+func Relationships(t reflect.Type) ([]Relationship, error) {
+	if _, err := KeyField(t); err != nil {
+		return nil, err
+	}
+	s := schemaFor(t)
+	relationships := make([]Relationship, len(s.relations))
+	for i, r := range s.relations {
+		relationships[i] = r.describe(t, s)
+	}
+
+	return relationships, nil
+}
+
+// describe returns r, a relationship of s, the schema of t, as
+// [Relationships] reports it.
+func (r *relation) describe(t reflect.Type, s *schema) Relationship {
+	field := t.FieldByIndex(r.index)
+	field.Index = slices.Clone(r.index)
+	d := Relationship{Name: r.name, Field: field, Kind: string(r.kind), Related: r.related, Scope: r.scope, Through: slices.Clone(r.through)}
+	if r.ofMany != nil {
+		d.OfMany = &OfMany{Column: r.ofMany.column, Desc: r.ofMany.desc}
+	}
+	if r.kind == morphTo {
+		d.LocalKey = r.name + "_id"
+		d.Morph = &Morph{Column: s.table + "." + r.name + "_type"}
+		return d
+	}
+
+	related := schemaFor(r.related)
+	d.Related = related.model
+	k := r.keys(s, related)
+	d.LocalKey, d.RemoteKey = k.local, k.remote
+	switch {
+	case r.kind.joined():
+		d.JoinTable = &JoinTable{Table: r.joinTable(s, related), ParentColumn: r.parentColumnFor(s), RelatedColumn: r.relatedColumnFor(related)}
+		if column, name := r.joinMorph(s, related); column != "" {
+			d.Morph = &Morph{Column: d.JoinTable.Table + "." + column, Name: name}
+		}
+	case r.kind == morphOne || r.kind == morphMany:
+		d.Morph = &Morph{Column: related.table + "." + r.morph + "_type", Name: morphNameOf(s.model)}
+	}
+
+	return d
 }
