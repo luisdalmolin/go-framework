@@ -121,6 +121,13 @@ func (r *relation) checkInverse(parent, related *schema) {
 	}
 }
 
+// morphType returns the type column that r, a morph_one or morph_many
+// relationship of parent, reads on the related table, and the morph name
+// it holds for parent's rows.
+func (r *relation) morphType(parent *schema) (column, name string) {
+	return r.morph + "_type", morphNameOf(parent.model)
+}
+
 // joinMorph returns the join table's type column of a morph_to_many or
 // morphed_by_many relationship, and the morph name its rows hold, or empty
 // strings for another kind.
