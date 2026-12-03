@@ -622,7 +622,7 @@ authors, err := db.Table("posts").
 	Get[authorCount](ctx)
 ```
 
-An aggregate isn't a column of the rows, so `CursorPaginate` can't order by one; use `Paginate` instead.
+An aggregate isn't a column of the rows, so `CursorPaginate` can't order by one; use `Paginate` instead. For any other expression, such as `count(*) + sum(votes)`, use `OrderByRaw`.
 
 You may use `Limit` and `Offset` to restrict how many rows are returned or skip a given number of rows. The `ForPage(page, perPage)` method sets both at once using 1-based page numbers:
 
@@ -805,7 +805,7 @@ db.Table("users").
 	OrderByRaw("count(distinct ?) desc, ?", db.Ident("posts.id"), db.Ident("users.name"))
 ```
 
-`db.Ident` takes a name qualified with its table and an alias, like `posts.id` or `users as u`. It works in the raw methods, in a `db.Raw`, and in [raw queries](database.md#binding-values).
+`db.Ident` takes a name qualified with its table and an alias, like `posts.id` or `users as u`, but not a JSON path. It works in the raw methods, in a `db.Raw`, and in [raw queries](database.md#binding-values). Where a value goes, it reads the column, so `WhereGt("votes", db.Ident("downvotes"))` compares two columns, as `WhereColumn` does.
 
 > [!WARNING]
 > Laravel embeds a raw expression's SQL in the query verbatim. Pass input as an argument for a `?`, and never build the SQL string from user input.

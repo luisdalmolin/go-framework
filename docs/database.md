@@ -343,7 +343,8 @@ sort := "created_at" // checked against an allow-list
 users, err := db.Select[models.User](ctx, "select * from users order by ? desc", db.Ident(sort))
 ```
 
-`db.Ident` quotes the name, so it can't break out into other SQL, but it can still name any column, so check names that come from input against the ones you allow.
+> [!WARNING]
+> `db.Ident` quotes the name, so it can't break out into other SQL, but it can still name any column or table. Check names that come from input against the ones you allow.
 
 <a name="inserting-many-rows"></a>
 #### Inserting many rows

@@ -130,11 +130,19 @@ func rowValues(row reflect.Value, columns []string) ([]any, error) {
 //		OrderByRaw("count(distinct ?) desc", db.Ident("posts.id"))
 //
 // name may be qualified with a table and aliased, as in "posts.id" or
-// "users as u", and quotes as [Dialect.Quote] does. Ident works in raw
-// queries such as [Select] and [Exec], in the raw methods of [Query]
-// (SelectRaw, WhereRaw, HavingRaw, OrderByRaw, and the like), and inside a
-// [Raw] used as a value; binding it anywhere else returns an error.
+// "users as u", and quotes as [Dialect.Quote] does; it isn't a JSON path, so
+// "options->theme" names a column with that name. Ident works in raw queries
+// such as [Select] and [Exec], in the raw methods of [Query] (SelectRaw,
+// WhereRaw, HavingRaw, OrderByRaw, and the like), and inside a [Raw]. Like
+// any [Expr], it also works where a value goes, where it reads the column,
+// so Where("votes", ">", db.Ident("downvotes")) compares two columns as
+// [Query.WhereColumn] does. An empty name fails the query before any SQL
+// runs.
 func Ident(name string) Expr {
+	if strings.TrimSpace(name) == "" {
+		return Expr{err: errors.New("db: db.Ident needs a name, but it was given an empty one")}
+	}
+
 	return Expr{SQL: "?", Args: []any{identifier(name)}}
 }
 
@@ -143,7 +151,7 @@ func Ident(name string) Expr {
 type identifier string
 
 func (i identifier) Value() (driver.Value, error) {
-	return nil, fmt.Errorf("db: db.Ident(%q) names a column, so it's for raw SQL such as OrderByRaw or db.Raw, not a value", string(i))
+	return nil, fmt.Errorf("db: db.Ident(%q) is an identifier, so it's for a query's SQL, such as OrderByRaw or db.Raw, not a value bound to a driver", string(i))
 }
 
 // resolveIdents writes each [Ident] in expr as an identifier quoted for the

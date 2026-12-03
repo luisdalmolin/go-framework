@@ -626,7 +626,7 @@ users, err := model.Query[models.User]().OrderBySubDesc(lastLogin).Get(r)
 
 To sort by a relationship count, check out [ordering by a relationship count](model-relationships.md#filtering-by-the-number-of-related-models).
 
-When you group a model query yourself, such as after a join, `OrderBy` and `OrderByDesc` also take an aggregate like `count(posts.id)` or `sum(posts.votes)`, as [the query builder's](queries.md#ordering-grouping-limit-and-offset) do. Laravel checks the column inside it like any other:
+When you group a model query yourself, such as after a join, `OrderBy` and `OrderByDesc` also take an aggregate like `count(posts.id)` or `sum(posts.votes)`, as [the query builder's](queries.md#ordering-grouping-limit-and-offset) do. As with `Having`, Laravel doesn't check the column inside an aggregate against the model, so qualify it with its table:
 
 ```go
 users, err := model.Query[models.User]().

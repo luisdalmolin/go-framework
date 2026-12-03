@@ -662,6 +662,11 @@ func TestOrderByTakesAggregatesOfGroups(t *testing.T) {
 		if _, err := byUser.OrderBy("sum(*)").Get[struct{ Name string }](ctx); err == nil {
 			t.Error("ordering by sum(*) succeeded, want an error")
 		}
+		for _, expression := range []string{"count(id) + sum(votes)", "sum(coalesce(votes, 0))"} {
+			if _, err := byUser.OrderBy(expression).Get[struct{ Name string }](ctx); err == nil || !strings.Contains(err.Error(), "OrderByRaw") {
+				t.Errorf("ordering by %s returned %v, want an error that points to OrderByRaw", expression, err)
+			}
+		}
 		if _, err := byUser.OrderByDesc("count(*)").CursorPaginate[struct{ Name string }](ctx, pagination.Page{Size: 1}); err == nil || !strings.Contains(err.Error(), "orders by columns only") {
 			t.Errorf("CursorPaginate by an aggregate returned %v, want the error for orders that aren't columns", err)
 		}
@@ -707,9 +712,52 @@ func TestIdentQuotesNamesForTheDatabase(t *testing.T) {
 			t.Errorf("SelectRaw with Ident read %v (%v), want Hello doubled to 24", selected, err)
 		}
 
-		raw, err := db.Select[string](ctx, "select ? from dbtest_posts where ? > ? order by ?", db.Ident("title"), db.Ident("votes"), 50, db.Ident("id"))
+		raw, err := db.Select[string](ctx, "select ? from dbtest_posts where ? > ? and title <> '?' order by ?", db.Ident("title"), db.Ident("votes"), 50, db.Ident("id"))
 		if diff := cmp.Diff([]string{"Popular", "Draft"}, raw); err != nil || diff != "" {
 			t.Errorf("a raw query with Ident read %v (%v), want Popular and Draft", raw, err)
+		}
+		var cursored []string
+		for title, err := range db.Cursor[string](ctx, "select ? from dbtest_posts where ? in (?) order by id", db.Ident("title"), db.Ident("title"), db.In([]string{"Hello", "Draft"})) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			cursored = append(cursored, title)
+		}
+		if diff := cmp.Diff([]string{"Hello", "Draft"}, cursored); diff != "" {
+			t.Errorf("Cursor with Ident and In titles differ (-want +got):\n%s", diff)
+		}
+		if _, err := db.Exec(ctx, "update dbtest_posts set ? = ? + ? where ? = ?", db.Ident("votes"), db.Ident("votes"), 1, db.Ident("title"), "Hello"); err != nil {
+			t.Fatal(err)
+		}
+		grouped, err := posts.Select("user_id").GroupBy("user_id").HavingRaw("sum(?) > ?", db.Ident("votes"), 600).Pluck[int64](ctx, "user_id")
+		if err != nil || len(grouped) != 1 {
+			t.Errorf("HavingRaw with Ident read %v (%v), want Taylor's 612 votes", grouped, err)
+		}
+
+		// A JSON path write and an upsert resolve an Ident inside a Raw.
+		if _, err := posts.Where("title", "=", "Hello").Update(ctx, db.Values{"body->votes": db.Raw("?", db.Ident("votes"))}); err != nil {
+			t.Errorf("writing an Ident into a JSON path: %v", err)
+		}
+		users := db.Table("dbtest_users").On(conn)
+		upsert := []db.Values{{"name": "Taylor Otwell", "email": "taylor@laravel.com"}}
+		set := db.Values{"name": db.Excluded("name"), "email": db.Raw("?", db.Ident("dbtest_users.email"))}
+		if _, err := users.UpsertSet(ctx, upsert, []string{"email"}, set); err != nil {
+			t.Errorf("UpsertSet with Ident and Excluded: %v", err)
+		}
+		if name, err := users.Where("email", "=", "taylor@laravel.com").Value[string](ctx, "name"); err != nil || name != "Taylor Otwell" {
+			t.Errorf("the upserted name is %q (%v), want Taylor Otwell", name, err)
+		}
+
+		// A quote inside the name stays inside the identifier.
+		_, _, err = posts.OrderByRaw("?", db.Ident(`votes" desc, id --`)).ToSQL(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := posts.OrderByRaw("?", db.Ident(`votes" desc, id --`)).Get[struct{ Title string }](ctx); err == nil {
+			t.Error("ordering by a column named with a quote succeeded, want the database to find no such column")
+		}
+		if _, err := posts.OrderByRaw("?", db.Ident(" ")).Get[struct{ Title string }](ctx); err == nil || !strings.Contains(err.Error(), "empty") {
+			t.Errorf("an empty Ident returned %v, want an error that says it's empty", err)
 		}
 	})
 }

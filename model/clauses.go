@@ -176,7 +176,7 @@ func (b *Builder[T]) InRandomOrder() *Builder[T] {
 // OrderByDirection sorts models by column in the given [db.Direction], such as
 // one parsed with [db.ParseDirection].
 func (b *Builder[T]) OrderByDirection(column string, direction db.Direction) *Builder[T] {
-	return b.with(b.query.OrderByDirection(b.orderColumn(column), direction))
+	return b.with(b.query.OrderByDirection(b.sortColumn(column), direction))
 }
 
 // Reorder clears any previously added ORDER BY clauses so subsequent ordering

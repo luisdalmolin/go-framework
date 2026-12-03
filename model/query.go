@@ -6,7 +6,6 @@ import (
 	"iter"
 	"maps"
 	"reflect"
-	"regexp"
 	"strings"
 
 	"go.laravel.com/db"
@@ -385,20 +384,20 @@ func (b *Builder[T]) UnionAll(other *Builder[T]) *Builder[T] {
 
 // OrderBy sorts models by column in ascending order. Additional OrderBy calls
 // break ties in earlier sort columns. column may also be an aggregate of
-// grouped rows, as [db.Query.OrderBy] describes, and the column it reads is
-// checked like any other:
+// grouped rows, as [db.Query.OrderBy] describes. Like [Builder.Having]'s, an
+// aggregate isn't checked against T, so qualify its column with its table:
 //
 //	model.Query[User]().
 //		LeftJoin("posts", "posts.user_id", "=", "id").
 //		GroupBy("id").
 //		OrderByDesc("count(posts.id)")
 func (b *Builder[T]) OrderBy(column string) *Builder[T] {
-	return b.with(b.query.OrderBy(b.orderColumn(column)))
+	return b.with(b.query.OrderBy(b.sortColumn(column)))
 }
 
 // OrderByDesc sorts models by column in descending order.
 func (b *Builder[T]) OrderByDesc(column string) *Builder[T] {
-	return b.with(b.query.OrderByDesc(b.orderColumn(column)))
+	return b.with(b.query.OrderByDesc(b.sortColumn(column)))
 }
 
 // OrderBySub sorts models in ascending order by a scalar subquery returning
@@ -415,22 +414,22 @@ func (b *Builder[T]) OrderBySubDesc(sub *db.Query) *Builder[T] {
 	return b.with(b.query.OrderBySubDesc(sub))
 }
 
-// aggregate matches an aggregate of grouped rows that an order may name, as
-// db.Query.OrderBy and Having take one, such as count(distinct posts.id).
-var aggregate = regexp.MustCompile(`(?i)^(count|sum|avg|min|max)\(\s*(distinct\s+)?(.+?)\s*\)$`)
+// sortColumn returns what OrderBy, OrderByDesc, and OrderByDirection sort
+// by: column, checked and qualified as orderColumn does, or an aggregate of
+// grouped rows, such as count(posts.id), which db.Query parses and quotes
+// as Having's aggregates are, unchecked against the model.
+func (b *Builder[T]) sortColumn(column string) string {
+	if strings.Contains(column, "(") {
+		return column
+	}
+
+	return b.orderColumn(column)
+}
 
 // orderColumn checks a column an order names, and qualifies it with the
 // table unless the query has a union, whose order applies to the rows of
 // every query in it.
 func (b *Builder[T]) orderColumn(column string) string {
-	if m := aggregate.FindStringSubmatch(strings.TrimSpace(column)); m != nil {
-		// An aggregate of grouped rows, as in OrderByDesc("count(posts.id)"):
-		// check the column it reads, as Having's caller would name it.
-		if m[3] == "*" {
-			return column
-		}
-		return m[1] + "(" + m[2] + b.orderColumn(m[3]) + ")"
-	}
 	qualified := b.schema.column(column)
 	if !b.unioned {
 		return qualified

@@ -1088,6 +1088,9 @@ func (d Dialect) aggregated(column string) (string, error) {
 		}
 		return "count(*)", nil
 	}
+	if strings.ContainsAny(inner, "()") {
+		return "", fmt.Errorf("db: %s isn't a column or an aggregate of one: use OrderByRaw or HavingRaw for other expressions", column)
+	}
 	sql, err := d.column(inner)
 	if distinct != "" {
 		sql = "distinct " + sql
@@ -1106,7 +1109,9 @@ func (d Dialect) aggregated(column string) (string, error) {
 //
 //	db.Table("posts").Select("user_id").GroupBy("user_id").OrderByDesc("count(*)")
 //
-// [Query.CursorPaginate] can't order by an aggregate.
+// For any other expression, use [Query.OrderByRaw]. [Query.CursorPaginate]
+// can't order by an aggregate, and a union's order names the columns of
+// its rows, which an aggregate isn't.
 func (q *Query) OrderBy(column string) *Query {
 	return q.orderBy(column, false)
 }
